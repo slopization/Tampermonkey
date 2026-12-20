@@ -2,17 +2,95 @@
 // @name         YouTube 최고 화질 자동 선택
 // @namespace    local.youtube.highest-quality
 // @author       slopization
-// @version      1.0.0
-// @description  최고 해상도를 선택하고 같은 해상도에서는 사용 가능한 Premium 화질을 우선합니다.
+// @version      1.1.0
+// @description  최고 화질을 자동 선택하고 광고와 텔레메트리 요청을 제거합니다.
 // @match        https://www.youtube.com/*
 // @match        https://youtube.com/*
-// @run-at       document-idle
+// @run-at       document-start
 // @grant        none
 // @noframes
 // ==/UserScript==
 
 (() => {
   "use strict";
+
+  const RECHECK_INTERVAL = 60000;
+
+  const TRACKED_HOSTS = [
+    "google-analytics.com",
+    "googletagmanager.com",
+    "googleadservices.com",
+    "googlesyndication.com",
+    "doubleclick.net",
+  ];
+  const TRACKED_PATHS = [
+    /^\/pagead\//,
+    /^\/youtubei\/v1\/log_event\b/,
+    /^\/youtubei\/v1\/att\/log\b/,
+    /^\/api\/stats\//,
+  ];
+
+  const trackedUrl = (url) => {
+    try {
+      const parsed = new URL(url, location.href);
+      const host = parsed.hostname;
+      if (TRACKED_HOSTS.some((base) => host === base || host.endsWith(`.${base}`))) return true;
+      return TRACKED_PATHS.some((pattern) => pattern.test(parsed.pathname));
+    } catch {
+      return false;
+    }
+  };
+
+  const nativeFetch = window.fetch;
+  window.fetch = (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url || "";
+    if (trackedUrl(url)) return Promise.resolve(new Response(null, { status: 204 }));
+    return nativeFetch(input, init);
+  };
+
+  const nativeOpen = XMLHttpRequest.prototype.open;
+  const nativeSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    this.youtubeTracked = trackedUrl(url);
+    return nativeOpen.call(this, method, url, ...rest);
+  };
+  XMLHttpRequest.prototype.send = function (...args) {
+    if (this.youtubeTracked) return;
+    return nativeSend.apply(this, args);
+  };
+
+  const nativeBeacon = navigator.sendBeacon;
+  navigator.sendBeacon = (url) => (trackedUrl(url) ? true : nativeBeacon.call(navigator, url));
+
+  const ignoreTrackedSource = (prototype) => {
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, "src");
+    Object.defineProperty(prototype, "src", {
+      configurable: true,
+      enumerable: descriptor.enumerable,
+      get: descriptor.get,
+      set: function (value) {
+        if (trackedUrl(value)) return;
+        descriptor.set.call(this, value);
+      },
+    });
+  };
+  ignoreTrackedSource(HTMLImageElement.prototype);
+  ignoreTrackedSource(HTMLScriptElement.prototype);
+
+  const HIDDEN_SELECTORS = [
+    "ytd-promoted-sparkles-web-renderer",
+    "ytd-promoted-sparkles-text-renderer",
+    "ytd-display-ad-renderer",
+    "ytd-survey-renderer",
+  ];
+
+  const injectHideStyles = () => {
+    if (!document.documentElement || document.getElementById("youtube-hide-styles")) return;
+    const style = document.createElement("style");
+    style.id = "youtube-hide-styles";
+    style.textContent = HIDDEN_SELECTORS.map((selector) => `${selector} { display: none !important; }`).join("\n");
+    (document.head || document.documentElement).appendChild(style);
+  };
 
   let state = null;
   let busy = false;
@@ -98,6 +176,13 @@
     return url.pathname.match(/^\/(?:embed|live)\/([^/]+)/)?.[1] || null;
   };
 
+  const skipAd = (player) => {
+    if (!player.classList.contains("ad-showing") && !player.classList.contains("ad-interrupting")) return;
+    const button = [...player.querySelectorAll(".ytp-ad-skip-button, .ytp-ad-skip-button-modern")]
+      .find((element) => visible(element));
+    if (button) click(button);
+  };
+
   const waitFor = async (read, valid, timeout = 1500) => {
     const deadline = performance.now() + timeout;
     while (valid() && performance.now() < deadline) {
@@ -155,6 +240,10 @@
     const video = player?.querySelector("video");
     if (busy || navigating || !key || !player || !video || document.hidden) return;
     if (!playerInView(player) || performance.now() - lastScrollInteraction < 2000) return;
+    if (player.matches(".ad-showing, .ad-interrupting")) {
+      skipAd(player);
+      return;
+    }
 
     if (!state || state.key !== key || state.player !== player || state.video !== video) {
       state = { key, player, video, passes: 0, next: 0, premiumRejected: false };
@@ -234,7 +323,7 @@
         }
       }
       current.passes += 1;
-      current.next = performance.now() + 15000;
+      current.next = performance.now() + RECHECK_INTERVAL;
     } finally {
       try {
         await closeMenu(player, settings, () => interaction === revision && player.isConnected);
@@ -321,7 +410,9 @@
   document.addEventListener("loadedmetadata", run, true);
   document.addEventListener("loadeddata", run, true);
   document.addEventListener("playing", run, true);
+  document.addEventListener("DOMContentLoaded", injectHideStyles);
   document.addEventListener("visibilitychange", run);
   setInterval(run, 2000);
+  injectHideStyles();
   run();
 })();
