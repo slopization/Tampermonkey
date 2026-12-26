@@ -2,7 +2,7 @@
 // @name         YouTube 최고 화질 자동 선택
 // @namespace    local.youtube.highest-quality
 // @author       slopization
-// @version      1.1.0
+// @version      1.1.1
 // @description  최고 화질을 자동 선택하고 광고와 텔레메트리 요청을 제거합니다.
 // @match        https://www.youtube.com/*
 // @match        https://youtube.com/*
