@@ -178,7 +178,9 @@
 
   const settleMenu = () => {
     if (!findPlayer()) return;
-    if (visible(player.querySelector(".ytp-settings-menu"))) player.querySelector(".ytp-settings-button")?.click();
+    const menu = player.querySelector(".ytp-settings-menu");
+    const choicesOpen = menu?.querySelector('.ytp-panel:last-child .ytp-menuitem[role="menuitemradio"]');
+    if (visible(menu) && !choicesOpen) player.querySelector(".ytp-settings-button")?.click();
     requestedOption = "";
     selectHighest();
     rememberHighest();
