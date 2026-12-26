@@ -19,7 +19,7 @@
   const SKIP_INTERVAL = 250;
   const MENU_SETTLE_DELAY = 100;
 
-  const SKIP_BUTTONS = ".ytp-ad-skip-button, .ytp-ad-skip-button-modern";
+  const SKIP_BUTTONS = ".ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern";
   const WATCH_PATH = /^\/(?:watch$|(?:embed|live)\/[^/])/;
 
   const TRACKED_HINT =
@@ -136,8 +136,9 @@
   };
 
   const skipAd = () => {
-    if (!watching()) return;
-    [...player.querySelectorAll(SKIP_BUTTONS)].find(visible)?.click();
+    if (!watching() || !adShowing() || ![...player.querySelectorAll(SKIP_BUTTONS)].some(visible)) return;
+    const video = player.querySelector("video");
+    if (Number.isFinite(video?.duration)) video.currentTime = video.duration;
   };
 
   const trackAd = () => {
